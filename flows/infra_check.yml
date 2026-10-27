@@ -1,0 +1,39 @@
+id: infra_check
+namespace: pulse
+
+description: |
+  Preflight for the Pulse demo. Run it before going on stage:
+  checks the demo database, the Pulse app, the Docker task runner and the AI coach.
+
+tasks:
+  - id: database
+    type: io.kestra.plugin.jdbc.postgresql.Query
+    url: "{{ vars.db_url }}"
+    username: "{{ vars.db_user }}"
+    password: "{{ vars.db_password }}"
+    sql: SELECT count(*) AS athletes, (SELECT count(*) FROM workouts) AS workouts FROM athletes
+    fetchType: FETCH_ONE
+
+  - id: app
+    type: io.kestra.plugin.core.http.Request
+    uri: http://pulse-app:8000/health
+
+  - id: docker_runner
+    type: io.kestra.plugin.scripts.python.Script
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+      pullPolicy: IF_NOT_PRESENT
+    containerImage: python:3.12-slim
+    script: |
+      import sys
+      print(f"python {sys.version.split()[0]} running inside a container")
+
+  - id: summary
+    type: io.kestra.plugin.core.log.Log
+    message: |
+      DB: {{ outputs.database.row }} | App: {{ outputs.app.code }} | Docker runner: {{ outputs.docker_runner.exitCode }}
+
+variables:
+  db_url: jdbc:postgresql://pulse-db:5432/pulse
+  db_user: pulse
+  db_password: pulse

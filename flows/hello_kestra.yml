@@ -1,0 +1,9 @@
+id: hello_kestra
+namespace: pulse
+
+description: Smoke test for the Pulse demo stack (Kestra 2.0).
+
+tasks:
+  - id: hello
+    type: io.kestra.plugin.core.log.Log
+    message: "Hello from Kestra {{ kestra.version ?? '2.0' }}!"

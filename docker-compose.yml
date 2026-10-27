@@ -1,0 +1,41 @@
+# Pulse demo services (database + simulator/dashboard app).
+# Kestra itself lives in ./kestra and shares the "pulse-net" network.
+services:
+  pulse-db:
+    image: postgres:16
+    container_name: pulse-db
+    environment:
+      POSTGRES_DB: pulse
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: pulse   # local demo only
+    volumes:
+      - pulse-db-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    ports:
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d pulse"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  pulse-app:
+    build: ./app
+    container_name: pulse-app
+    environment:
+      DATABASE_URL: postgresql://pulse:pulse@pulse-db:5432/pulse
+      KESTRA_URL: http://kestra:8080
+      KESTRA_WEBHOOK_KEY: pulse-demo-key   # webhook path key, not a credential
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      pulse-db:
+        condition: service_healthy
+
+volumes:
+  pulse-db-data:
+
+networks:
+  default:
+    name: pulse-net
+    external: true

@@ -1,0 +1,7 @@
+.env
+.env.*
+!.env.example
+kestra/kestra-wd/
+__pycache__/
+*.pyc
+.DS_Store
