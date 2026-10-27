@@ -1,0 +1,44 @@
+id: daily_summary
+namespace: pulse
+
+description: Nightly roll-up across all athletes. Scheduled at 9pm, and also callable on demand from the Pulse app.
+
+variables:
+  db_url: jdbc:postgresql://pulse-db:5432/pulse
+  db_user: pulse
+  db_password: pulse
+
+tasks:
+  - id: roll_up
+    type: io.kestra.plugin.jdbc.postgresql.Query
+    url: "{{ vars.db_url }}"
+    username: "{{ vars.db_user }}"
+    password: "{{ vars.db_password }}"
+    fetchType: FETCH_ONE
+    sql: |
+      WITH s AS (
+        SELECT count(*) AS active, coalesce(sum(km), 0) AS km, coalesce(sum(minutes), 0) AS minutes,
+               (SELECT count(*) FROM athletes) AS total,
+               (SELECT string_agg(a.name, ', ') FROM daily_stats d JOIN athletes a ON a.id = d.athlete_id
+                 WHERE d.day = current_date AND d.readiness < 50) AS fatigued
+        FROM daily_stats WHERE day = current_date
+      ), e AS (
+        INSERT INTO events (kind, message, execution_id)
+        SELECT 'summary',
+               format('Daily summary: %s of %s athletes trained, %s km, %s min total. Needs rest: %s',
+                      active, total, round(km, 1), round(minutes), coalesce(fatigued, 'nobody')),
+               '{{ execution.id }}' FROM s
+      )
+      SELECT * FROM s
+
+  - id: report
+    type: io.kestra.plugin.core.log.Log
+    message: "{{ outputs.roll_up.row }}"
+
+triggers:
+  - id: nightly
+    type: io.kestra.plugin.core.trigger.Schedule
+    cron: "0 21 * * *"
+  - id: on_demand
+    type: io.kestra.plugin.core.trigger.Webhook
+    key: pulse-summary-key

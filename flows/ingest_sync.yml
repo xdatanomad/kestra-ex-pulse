@@ -1,0 +1,34 @@
+id: ingest_sync
+namespace: pulse
+
+description: |
+  Entry point. The Pulse app calls this webhook when watches upload workouts.
+  Fans out one process_workout run per upload, up to 5 in parallel.
+
+variables:
+  db_url: jdbc:postgresql://pulse-db:5432/pulse
+
+tasks:
+  - id: announce
+    type: io.kestra.plugin.core.log.Log
+    message: "Received {{ trigger.body.sync_ids | length }} upload(s): {{ trigger.body.sync_ids }}"
+
+  - id: per_upload
+    type: io.kestra.plugin.core.flow.Loop
+    values: "{{ trigger.body.sync_ids }}"
+    concurrencyLimit: 5
+    tasks:
+      - id: process
+        type: io.kestra.plugin.core.flow.Subflow
+        namespace: pulse
+        flowId: process_workout
+        wait: true
+        transmitFailed: false
+        inputs:
+          sync_id: "{{ item.value }}"
+          use_ai: "{{ trigger.body.use_ai ?? true }}"
+
+triggers:
+  - id: watch_upload
+    type: io.kestra.plugin.core.trigger.Webhook
+    key: pulse-demo-key

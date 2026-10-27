@@ -1,0 +1,94 @@
+id: coach_note
+namespace: pulse
+
+description: |
+  Writes a short coaching note for one athlete. Uses Gemini when use_ai is on;
+  if the model is switched off or fails, a rule-based note is stored instead,
+  so the pipeline never blocks on the AI.
+
+inputs:
+  - id: athlete_id
+    type: INT
+  - id: use_ai
+    type: BOOL
+    defaults: true
+
+variables:
+  db_url: jdbc:postgresql://pulse-db:5432/pulse
+  db_user: pulse
+  db_password: pulse
+  model: gemini-3.5-flash-lite
+
+tasks:
+  - id: context
+    type: io.kestra.plugin.jdbc.postgresql.Query
+    url: "{{ vars.db_url }}"
+    username: "{{ vars.db_user }}"
+    password: "{{ vars.db_password }}"
+    fetchType: FETCH_ONE
+    sql: |
+      SELECT a.name, a.age, a.sport,
+             coalesce(d.readiness, 0) AS readiness, coalesce(d.load, 0) AS load, coalesce(d.minutes, 0) AS minutes,
+             coalesce(d.avg_hr, 0) AS avg_hr,
+             (SELECT coalesce(string_agg(load::text, ', ' ORDER BY day), 'none') FROM daily_stats
+               WHERE athlete_id = a.id AND day > current_date - 7) AS week_loads,
+             (SELECT coalesce(string_agg(kind, ', '), 'none') FROM anomalies
+               WHERE athlete_id = a.id AND created_at > now() - interval '24 hours') AS anomalies
+      FROM athletes a LEFT JOIN daily_stats d ON d.athlete_id = a.id AND d.day = current_date
+      WHERE a.id = {{ inputs.athlete_id }}
+
+  # The AI is optional by design: any failure here is tolerated and the fallback below takes over.
+  - id: ai
+    type: io.kestra.plugin.core.flow.AllowFailure
+    tasks:
+      - id: ai_note
+        type: io.kestra.plugin.ai.completion.ChatCompletion
+        runIf: "{{ inputs.use_ai == true }}"
+        timeout: PT25S
+        provider:
+          type: io.kestra.plugin.ai.provider.GoogleGemini
+          apiKey: "{{ secret('GEMINI_API_KEY') }}"
+          modelName: "{{ vars.model }}"
+        messages:
+          - type: SYSTEM
+            content: |
+              You are a warm, concise fitness coach. Reply with exactly two plain-text sentences
+              (no markdown, no lists): first interpret today's numbers, then give one clear recommendation for tomorrow.
+          - type: USER
+            content: |
+              Athlete: {{ outputs.context.row.name }}, age {{ outputs.context.row.age }}, sport: {{ outputs.context.row.sport }}.
+              Today: {{ outputs.context.row.minutes }} min, average heart rate {{ outputs.context.row.avg_hr }} bpm,
+              training load {{ outputs.context.row.load }}.
+              Readiness score: {{ outputs.context.row.readiness }} / 100 (above 70 is fresh, below 50 is fatigued).
+              Daily training load over the last 7 days: {{ outputs.context.row.week_loads }}.
+              Data-quality flags in the last 24h: {{ outputs.context.row.anomalies }}.
+
+  - id: store_note
+    type: io.kestra.plugin.jdbc.postgresql.Query
+    url: "{{ vars.db_url }}"
+    username: "{{ vars.db_user }}"
+    password: "{{ vars.db_password }}"
+    parameters:
+      ai_text: "{{ outputs.ai_note.textOutput ?? '' }}"
+      model: "{{ vars.model }}"
+    sql: |
+      WITH c AS (
+        SELECT a.id, a.name, coalesce(d.readiness, 0) AS readiness, :ai_text AS ai_text,
+          CASE
+            WHEN coalesce(d.readiness, 0) >= 70 THEN a.name || ' is well recovered, so tomorrow is a good day for a quality session.'
+            WHEN coalesce(d.readiness, 0) >= 50 THEN a.name || ' is carrying moderate fatigue, so keep tomorrow easy and aerobic.'
+            ELSE a.name || ' is showing high fatigue (readiness ' || coalesce(d.readiness, 0) || '/100), so take a rest or recovery day tomorrow.'
+          END AS rule_text
+        FROM athletes a LEFT JOIN daily_stats d ON d.athlete_id = a.id AND d.day = current_date
+        WHERE a.id = {{ inputs.athlete_id }}
+      ), n AS (
+        INSERT INTO coach_notes (athlete_id, note, source, model, execution_id)
+        SELECT id, CASE WHEN ai_text <> '' THEN ai_text ELSE rule_text END,
+               CASE WHEN ai_text <> '' THEN 'ai' ELSE 'fallback' END,
+               CASE WHEN ai_text <> '' THEN :model ELSE 'rules' END, '{{ execution.id }}' FROM c
+        RETURNING athlete_id, source
+      )
+      INSERT INTO events (athlete_id, kind, message, execution_id)
+      SELECT athlete_id, 'coach',
+             CASE WHEN source = 'ai' THEN 'AI coach note written (Gemini)' ELSE 'Rule-based coach note written (AI unavailable or off)' END,
+             '{{ execution.id }}' FROM n

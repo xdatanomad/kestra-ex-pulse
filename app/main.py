@@ -23,6 +23,7 @@ WEBHOOK = f"{KESTRA_URL}/api/v1/main/executions/webhook/pulse/ingest_sync/{WEBHO
 
 app = FastAPI(title="Pulse")
 outage = {"until": 0.0}  # profile service chaos switch
+ai = {"on": True}         # AI coach switch (off = Kestra uses the rule-based fallback)
 
 SPORT = {  # intensity (fraction of hr_max), speed km/h, cadence steps/min
     "run": (0.82, 10.5, 165),
@@ -92,7 +93,7 @@ def gen_payload(athlete, mode="normal", rng=None):
 
 def trigger(sync_ids):
     try:
-        r = httpx.post(WEBHOOK, json={"sync_ids": sync_ids}, timeout=10)
+        r = httpx.post(WEBHOOK, json={"sync_ids": sync_ids, "use_ai": ai["on"]}, timeout=10)
     except httpx.HTTPError as e:
         raise HTTPException(502, f"Kestra unreachable: {e}")
     if r.status_code >= 300:
@@ -117,10 +118,28 @@ def sim_sync(athlete_id: int | None = None, mode: str = "normal", all: bool = Fa
     return {"sync_ids": ids, "execution_id": execution}
 
 
+@app.post("/api/sim/summary")
+def sim_summary():
+    """Run the nightly roll-up on demand (it is also scheduled at 9pm)."""
+    try:
+        r = httpx.post(WEBHOOK.replace("ingest_sync/" + WEBHOOK_KEY, "daily_summary/pulse-summary-key"), json={}, timeout=10)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"Kestra unreachable: {e}")
+    if r.status_code >= 300:
+        raise HTTPException(502, f"Kestra webhook returned {r.status_code}")
+    return {"execution_id": r.json().get("id")}
+
+
 @app.post("/api/chaos/outage")
 def chaos_outage(seconds: int = 20):
     outage["until"] = time.time() + seconds
     return {"outage_seconds": seconds}
+
+
+@app.post("/api/toggle/ai")
+def toggle_ai(on: bool | None = None):
+    ai["on"] = (not ai["on"]) if on is None else on
+    return {"ai_on": ai["on"]}
 
 
 @app.get("/api/profile/{athlete_id}")
@@ -141,10 +160,13 @@ def profile(athlete_id: int):
 # ---------------------------------------------------------------- history seed
 
 def readiness(loads, i):
-    """loads: list of daily loads, oldest first. Same formula Kestra uses for new data."""
+    """loads: list of daily loads, oldest first. Same formula Kestra uses for new data.
+    Only defined once a full 7-day baseline window exists (i >= 9)."""
+    if i < 9:
+        return None
     acute = sum(loads[max(0, i - 2): i + 1])
     prior = loads[max(0, i - 9): max(0, i - 2)]
-    base = (sum(prior) / len(prior)) if prior else 0
+    base = sum(prior) / 7
     ratio = acute / max(3 * base, 1)
     return max(0, min(100, round(100 - 30 * ratio)))
 
@@ -157,7 +179,7 @@ def seed_history(cur):
         rng = random.Random(a["id"] * 7919)
         heavy = a["id"] == 1  # Maya has been stacking hard days: great story for the coach
         loads, rows = [], []
-        for d in range(7, 0, -1):
+        for d in range(10, 0, -1):
             day = today - timedelta(days=d)
             rest = (d == 5) or (a["id"] == 3 and d == 3) or (a["id"] == 5 and d in (6, 2))
             if rest:
@@ -166,8 +188,8 @@ def seed_history(cur):
                 continue
             p = gen_payload(a, rng=rng)["workout"]
             if heavy and d <= 4:
-                p["duration_s"] = int(p["duration_s"] * 1.35)
-                p["hr_samples"] = [min(a["hr_max"] - 2, h + 6) for h in p["hr_samples"]] + [int(a["hr_max"] * 0.9)] * 10
+                p["duration_s"] = int(p["duration_s"] * 1.7)
+                p["hr_samples"] = [min(a["hr_max"] - 2, h + 8) for h in p["hr_samples"]] + [int(a["hr_max"] * 0.92)] * 14
             hr = p["hr_samples"]
             dur = round(p["duration_s"] / 60, 1)
             avg = round(sum(hr) / len(hr))
@@ -195,7 +217,7 @@ def seed_history(cur):
 def reset():
     with db() as conn, conn.cursor() as cur:
         seed_history(cur)
-        event(cur, "info", "Demo reset: 7 days of history loaded")
+        event(cur, "info", "Demo reset: 10 days of history loaded")
     outage["until"] = 0
     return {"ok": True}
 
@@ -225,7 +247,7 @@ def state():
         cur.execute("SELECT status, count(*) AS n FROM raw_syncs GROUP BY status")
         counts = {r["status"]: r["n"] for r in cur.fetchall()}
     return {"athletes": athletes, "events": events, "counts": counts,
-            "outage": max(0, round(outage["until"] - time.time())), "kestra_url": "http://localhost:8080"}
+            "outage": max(0, round(outage["until"] - time.time())), "ai_on": ai["on"], "kestra_url": "http://localhost:8080"}
 
 
 @app.get("/health")

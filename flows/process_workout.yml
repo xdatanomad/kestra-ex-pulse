@@ -1,0 +1,221 @@
+id: process_workout
+namespace: pulse
+
+description: |
+  Processes ONE watch upload end to end:
+  load raw sync -> enrich from profile service (with retries) -> validate, clean and score ->
+  store workout + anomalies -> update daily stats and readiness -> AI coach note.
+  Bad uploads are rejected, recorded, and surfaced on the dashboard.
+
+inputs:
+  - id: sync_id
+    type: INT
+    description: Row id in raw_syncs (the landing table)
+  - id: use_ai
+    type: BOOL
+    defaults: true
+    description: Turn the AI coach off to show the rule-based fallback
+
+variables:
+  db_url: jdbc:postgresql://pulse-db:5432/pulse
+  db_user: pulse
+  db_password: pulse
+
+tasks:
+  - id: load_upload
+    type: io.kestra.plugin.jdbc.postgresql.Query
+    url: "{{ vars.db_url }}"
+    username: "{{ vars.db_user }}"
+    password: "{{ vars.db_password }}"
+    fetchType: FETCH_ONE
+    sql: SELECT athlete_id, payload::text AS payload FROM raw_syncs WHERE id = {{ inputs.sync_id }}
+
+  # The profile service can be knocked offline from the Pulse UI: retries ride it out.
+  - id: athlete_profile
+    type: io.kestra.plugin.core.http.Request
+    uri: "http://pulse-app:8000/api/profile/{{ outputs.load_upload.row.athlete_id }}"
+    retry:
+      type: exponential
+      interval: PT1S
+      maxInterval: PT6S
+      maxAttempts: 8
+      warningOnRetry: true
+
+  - id: clean_and_score
+    type: io.kestra.plugin.scripts.python.Script
+    taskRunner:
+      type: io.kestra.plugin.scripts.runner.docker.Docker
+      pullPolicy: IF_NOT_PRESENT
+    containerImage: python:3.12-slim
+    inputFiles:
+      payload.json: "{{ outputs.load_upload.row.payload }}"
+      profile.json: "{{ outputs.athlete_profile.body }}"
+    script: |
+      import json
+
+      def emit(o):
+          print("::" + json.dumps({"outputs": o}) + "::")
+
+      raw = json.load(open("payload.json"))
+      prof = json.load(open("profile.json"))
+      w = raw.get("workout") or {}
+      hr_max = prof["hr_max"]
+      samples, dur = w.get("hr_samples"), w.get("duration_s")
+
+      reason = None
+      if not isinstance(dur, (int, float)) or dur <= 0:
+          reason = "invalid duration_s=%r" % (dur,)
+      elif not isinstance(samples, list) or len(samples) < 4:
+          reason = "hr_samples is not a usable list: %r" % (str(samples)[:30],)
+      elif w.get("distance_m") is None or not w.get("sport"):
+          reason = "missing distance or sport"
+      if reason:
+          print("REJECTED:", reason)
+          emit({"valid": False, "reason": reason})
+          raise SystemExit(0)
+
+      # 1) detect problems in the raw heart-rate stream
+      anomalies, bad = [], set()
+      run = []
+      for i, v in enumerate(samples + [hr_max]):  # sentinel flushes a trailing dropout run
+          if v is not None and 0 < v <= hr_max * 1.05:
+              if len(run) >= 3:
+                  anomalies.append({"kind": "sensor_dropout",
+                                    "detail": "%d HR samples lost (~%.1f min of signal)" % (len(run), len(run) * 0.5)})
+              run = []
+          elif v > hr_max * 1.05:
+              anomalies.append({"kind": "hr_spike", "detail": "Reading of %d bpm exceeds max HR %d" % (v, hr_max)})
+              bad.add(i)
+          else:
+              run.append(i)
+              bad.add(i)
+      # 2) repair: interpolate across bad samples
+      clean = list(samples)
+      for i in sorted(bad):
+          l = next((clean[j] for j in range(i - 1, -1, -1) if j not in bad), None)
+          r = next((clean[j] for j in range(i + 1, len(clean)) if j not in bad), None)
+          clean[i] = int(round((l + r) / 2)) if l and r else (l or r or 0)
+      # 3) score
+      avg = int(round(sum(clean) / len(clean)))
+      zone_bounds = [0.6, 0.7, 0.8, 0.9]
+      zones = {"z%d" % k: 0.0 for k in range(1, 6)}
+      for v in clean:
+          z = 1 + sum(v / hr_max >= b for b in zone_bounds)
+          zones["z%d" % z] += 0.5
+      minutes = round(dur / 60, 1)
+      workout = {
+          "sport": w["sport"], "started_at": w["started_at"], "duration_min": minutes,
+          "distance_km": round(w["distance_m"] / 1000, 2), "avg_hr": avg, "max_hr_seen": max(clean),
+          "calories": w.get("calories"), "steps": w.get("steps"), "hr_series": clean[::2],
+          "zone_minutes": zones, "load": round(minutes * avg / hr_max, 1),
+          "quality": "flagged" if anomalies else "clean",
+      }
+      print("OK: %s %.1f min, avg %d bpm, load %.1f, %d anomalies" % (workout["sport"], minutes, avg, workout["load"], len(anomalies)))
+      emit({"valid": True, "workout_json": json.dumps(workout), "anomalies_json": json.dumps(anomalies),
+            "athlete": prof["name"]})
+
+  - id: gate
+    type: io.kestra.plugin.core.flow.If
+    condition: "{{ outputs.clean_and_score.vars.valid == true }}"
+    then:
+      - id: store_workout
+        type: io.kestra.plugin.jdbc.postgresql.Query
+        url: "{{ vars.db_url }}"
+        username: "{{ vars.db_user }}"
+        password: "{{ vars.db_password }}"
+        fetchType: FETCH_ONE
+        sql: |
+          WITH w AS (
+            SELECT * FROM jsonb_to_record('{{ outputs.clean_and_score.vars.workout_json }}'::jsonb)
+              AS x(sport text, started_at timestamptz, duration_min numeric, distance_km numeric, avg_hr int,
+                   max_hr_seen int, calories int, steps int, hr_series jsonb, zone_minutes jsonb, load numeric, quality text)
+          ), ins AS (
+            INSERT INTO workouts (athlete_id, sync_id, sport, started_at, duration_min, distance_km, avg_hr, max_hr_seen,
+                                  calories, steps, hr_series, zone_minutes, load, quality)
+            SELECT {{ outputs.load_upload.row.athlete_id }}, {{ inputs.sync_id }}, sport, started_at, duration_min, distance_km,
+                   avg_hr, max_hr_seen, calories, steps, hr_series, zone_minutes, load, quality FROM w
+            RETURNING id, athlete_id, sport, duration_min, avg_hr, load
+          ), mark AS (
+            UPDATE raw_syncs SET status = 'processed', execution_id = '{{ execution.id }}' WHERE id = {{ inputs.sync_id }}
+          ), ev AS (
+            INSERT INTO events (athlete_id, kind, message, execution_id)
+            SELECT athlete_id, 'processed',
+                   format('%s: %s min %s, avg %s bpm, load %s', '{{ outputs.clean_and_score.vars.athlete }}', duration_min, sport, avg_hr, load),
+                   '{{ execution.id }}' FROM ins
+          )
+          SELECT id AS workout_id FROM ins
+
+      - id: store_anomalies
+        type: io.kestra.plugin.jdbc.postgresql.Query
+        url: "{{ vars.db_url }}"
+        username: "{{ vars.db_user }}"
+        password: "{{ vars.db_password }}"
+        sql: |
+          WITH a AS (
+            INSERT INTO anomalies (athlete_id, workout_id, kind, detail)
+            SELECT {{ outputs.load_upload.row.athlete_id }}, {{ outputs.store_workout.row.workout_id }}, kind, detail
+            FROM jsonb_to_recordset('{{ outputs.clean_and_score.vars.anomalies_json }}'::jsonb) AS x(kind text, detail text)
+            RETURNING athlete_id, kind, detail
+          )
+          INSERT INTO events (athlete_id, kind, message, execution_id)
+          SELECT athlete_id, 'anomaly', kind || ': ' || detail, '{{ execution.id }}' FROM a
+
+      # Daily totals plus readiness: 100 - 30 * (last-3-day load / (3 x average daily load of the prior week))
+      - id: update_daily_stats
+        type: io.kestra.plugin.jdbc.postgresql.Query
+        url: "{{ vars.db_url }}"
+        username: "{{ vars.db_user }}"
+        password: "{{ vars.db_password }}"
+        fetchType: FETCH_ONE
+        sql: |
+          WITH t AS (
+            SELECT count(*) AS workouts, sum(duration_min) AS minutes, sum(distance_km) AS km,
+                   round(sum(avg_hr * duration_min) / sum(duration_min)) AS avg_hr, sum(load) AS load
+            FROM workouts
+            WHERE athlete_id = {{ outputs.load_upload.row.athlete_id }} AND (started_at AT TIME ZONE 'UTC')::date = current_date
+          ), acute AS (
+            SELECT (SELECT coalesce(load, 0) FROM t)
+                 + coalesce((SELECT sum(load) FROM daily_stats WHERE athlete_id = {{ outputs.load_upload.row.athlete_id }}
+                             AND day BETWEEN current_date - 2 AND current_date - 1), 0) AS v
+          ), base AS (
+            SELECT coalesce(sum(load), 0) / 7.0 AS v FROM daily_stats
+            WHERE athlete_id = {{ outputs.load_upload.row.athlete_id }} AND day BETWEEN current_date - 9 AND current_date - 3
+          )
+          INSERT INTO daily_stats (athlete_id, day, workouts, minutes, km, avg_hr, load, readiness)
+          SELECT {{ outputs.load_upload.row.athlete_id }}, current_date, t.workouts, t.minutes, t.km, t.avg_hr, t.load,
+                 greatest(0, least(100, round(100 - 30 * (acute.v / greatest(3 * base.v, 1)))))
+          FROM t, acute, base
+          ON CONFLICT (athlete_id, day) DO UPDATE SET workouts = EXCLUDED.workouts, minutes = EXCLUDED.minutes,
+            km = EXCLUDED.km, avg_hr = EXCLUDED.avg_hr, load = EXCLUDED.load, readiness = EXCLUDED.readiness
+          RETURNING readiness
+
+      - id: coach
+        type: io.kestra.plugin.core.flow.Subflow
+        namespace: pulse
+        flowId: coach_note
+        wait: true
+        transmitFailed: false
+        inputs:
+          athlete_id: "{{ outputs.load_upload.row.athlete_id }}"
+          use_ai: "{{ inputs.use_ai }}"
+    else:
+      - id: reject
+        type: io.kestra.plugin.core.execution.Fail
+        errorMessage: "Upload rejected: {{ outputs.clean_and_score.vars.reason }}"
+
+# Runs on ANY failure (rejected upload, DB error, ...): record it so nothing disappears silently.
+errors:
+  - id: record_rejection
+    type: io.kestra.plugin.jdbc.postgresql.Query
+    url: "{{ vars.db_url }}"
+    username: "{{ vars.db_user }}"
+    password: "{{ vars.db_password }}"
+    parameters:
+      reason: "{{ outputs.clean_and_score.vars.reason ?? 'processing error (see execution logs)' }}"
+    sql: |
+      WITH r AS (
+        UPDATE raw_syncs SET status = 'rejected', error = :reason, execution_id = '{{ execution.id }}'
+        WHERE id = {{ inputs.sync_id }} RETURNING athlete_id
+      )
+      INSERT INTO events (athlete_id, kind, message, execution_id)
+      SELECT athlete_id, 'rejected', 'Upload rejected and quarantined: ' || :reason, '{{ execution.id }}' FROM r
