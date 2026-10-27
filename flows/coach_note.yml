@@ -89,6 +89,7 @@ tasks:
         RETURNING athlete_id, source
       )
       INSERT INTO events (athlete_id, kind, message, execution_id)
-      SELECT athlete_id, 'coach',
-             CASE WHEN source = 'ai' THEN 'AI coach note written (Gemini)' ELSE 'Rule-based coach note written (AI unavailable or off)' END,
+      SELECT n.athlete_id, 'coach',
+             (SELECT name FROM athletes WHERE id = n.athlete_id) || ': ' ||
+             CASE WHEN n.source = 'ai' THEN 'AI coach note written (Gemini)' ELSE 'rule-based coach note (AI off or unavailable)' END,
              '{{ execution.id }}' FROM n

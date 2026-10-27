@@ -1,0 +1,63 @@
+id: athlete_report
+namespace: pulse
+
+description: |
+  Training report for one athlete (or the whole team): last 7 days of workouts, readiness,
+  data-quality flags and the latest coach note. Published as an MCP tool, so Claude can call it.
+
+inputs:
+  - id: athlete
+    type: STRING
+    defaults: ""
+    description: "First or full name of the athlete, e.g. 'Maya'. Leave empty to get the whole team."
+
+variables:
+  db_url: jdbc:postgresql://pulse-db:5432/pulse
+  db_user: pulse
+  db_password: pulse
+
+tasks:
+  - id: build_report
+    type: io.kestra.plugin.jdbc.postgresql.Query
+    url: "{{ vars.db_url }}"
+    username: "{{ vars.db_user }}"
+    password: "{{ vars.db_password }}"
+    fetchType: FETCH_ONE
+    parameters:
+      name: "{{ inputs.athlete ?? '' }}"
+    sql: |
+      SELECT CAST(coalesce(json_agg(r ORDER BY r.name), CAST('[]' AS json)) AS text) AS report FROM (
+        SELECT a.name, a.age, a.sport, a.rhr_baseline AS resting_hr_baseline, a.hr_max,
+               (SELECT row_to_json(d) FROM (SELECT day, readiness, load FROM daily_stats WHERE athlete_id = a.id
+                  AND readiness IS NOT NULL ORDER BY day DESC LIMIT 1) d) AS latest_readiness,
+               (SELECT coalesce(json_agg(d ORDER BY d.day), CAST('[]' AS json)) FROM (SELECT day, workouts, minutes, km, avg_hr, load
+                  FROM daily_stats WHERE athlete_id = a.id AND day > current_date - 7) d) AS last_7_days,
+               (SELECT coalesce(json_agg(x), CAST('[]' AS json)) FROM (SELECT kind, detail, created_at FROM anomalies WHERE athlete_id = a.id
+                  AND created_at > now() - interval '7 days' ORDER BY created_at DESC) x) AS data_quality_flags,
+               (SELECT row_to_json(n) FROM (SELECT note, source, created_at FROM coach_notes WHERE athlete_id = a.id
+                  ORDER BY created_at DESC LIMIT 1) n) AS latest_coach_note,
+               'Readiness: >=70 fresh, 50-69 moderate fatigue, <50 high fatigue. Load = minutes x avg HR / max HR.' AS legend
+        FROM athletes a WHERE :name = '' OR a.name ILIKE '%' || :name || '%'
+      ) r
+
+outputs:
+  - id: report
+    type: STRING
+    value: "{{ outputs.build_report.row.report }}"
+
+triggers:
+  - id: mcp
+    type: io.kestra.plugin.core.trigger.McpToolTrigger
+    toolName: get_athlete_report
+    title: Athlete training report
+    toolDescription: >-
+      Returns the Pulse training report for one athlete (pass a first or full name) or for the whole team
+      (leave the name empty): the last 7 days of workouts and training load, today's readiness score
+      (0-100), data-quality flags from the watch, and the latest coaching note. Use it to answer questions
+      about how an athlete trained, whether they should rest, or who on the team is fatigued.
+    mcpServer: default
+    annotations:
+      readOnly: true
+      destructive: false
+      idempotent: true
+      openWorld: false

@@ -55,7 +55,7 @@ services:
     volumes:
       - kestra-data:/app/storage
       - /var/run/docker.sock:/var/run/docker.sock
-      - $PWD/kestra-wd:/tmp/kestra-wd
+      - ./kestra-wd:/tmp/kestra-wd
     environment:
       KESTRA_CONFIGURATION: |
         # Database connection backing the repository, queue, and JDBC secrets.
@@ -151,3 +151,9 @@ services:
         condition: service_started
       kestra-migrate:
         condition: service_completed_successfully
+
+# Shared with the Pulse demo services (see ../docker-compose.yml). Created by `make net`.
+networks:
+  default:
+    name: pulse-net
+    external: true

@@ -1,1 +1,241 @@
-<h1>Pulse</h1>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulse</title>
+<style>
+  :root {
+    --bg: #f4f5f9; --card: #ffffff; --ink: #1c2033; --muted: #6b7189; --line: #e3e5ee;
+    --good: #16a34a; --warn: #d97706; --bad: #dc2626; --accent: #6d4aff;
+    --shadow: 0 1px 2px rgba(20,24,50,.06), 0 6px 18px rgba(20,24,50,.06);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 20px; padding: 14px 28px; background: var(--card); border-bottom: 1px solid var(--line); }
+  .brand { font-size: 26px; font-weight: 800; letter-spacing: -.5px; }
+  .brand span { color: var(--accent); }
+  .tag { color: var(--muted); font-size: 14px; }
+  .counters { margin-left: auto; display: flex; gap: 22px; }
+  .counter b { font-size: 24px; display: block; line-height: 1; }
+  .counter small { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+  .kestra { text-decoration: none; background: var(--accent); color: #fff; padding: 9px 14px; border-radius: 10px; font-weight: 600; font-size: 14px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; padding: 16px 28px 4px; align-items: center; }
+  button { font: inherit; font-size: 14px; font-weight: 600; border: 1px solid var(--line); background: var(--card); color: var(--ink);
+           padding: 10px 14px; border-radius: 10px; cursor: pointer; box-shadow: var(--shadow); }
+  button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: wait; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.warn { color: var(--warn); } button.bad { color: var(--bad); }
+  button.on { background: #ecfdf3; border-color: var(--good); color: var(--good); }
+  button.off { background: #fff7ed; border-color: var(--warn); color: var(--warn); }
+  button.ghost { box-shadow: none; color: var(--muted); }
+  .sep { width: 1px; height: 28px; background: var(--line); margin: 0 4px; }
+  .banner { margin: 8px 28px 0; padding: 10px 14px; border-radius: 10px; background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412; font-weight: 600; display: none; }
+  main { display: grid; grid-template-columns: 1fr 360px; gap: 20px; padding: 16px 28px 28px; align-items: start; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border-radius: 16px; box-shadow: var(--shadow); padding: 16px 18px; border: 2px solid transparent; transition: border-color .3s; }
+  .card.flash { border-color: var(--accent); animation: flash 1.6s ease-out; }
+  @keyframes flash { 0% { box-shadow: 0 0 0 0 rgba(109,74,255,.55); } 100% { box-shadow: 0 0 0 18px rgba(109,74,255,0); } }
+  .top { display: flex; align-items: center; gap: 12px; }
+  .avatar { width: 44px; height: 44px; border-radius: 50%; color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 16px; flex: none; }
+  .who { flex: 1; min-width: 0; }
+  .who b { font-size: 18px; display: block; }
+  .who small { color: var(--muted); }
+  .chip { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 99px; background: #eef0f6; color: var(--muted); white-space: nowrap; }
+  .chip.received { background: #fff7ed; color: var(--warn); animation: pulse 1s infinite; }
+  .chip.processed { background: #ecfdf3; color: var(--good); }
+  .chip.rejected { background: #fef2f2; color: var(--bad); }
+  @keyframes pulse { 50% { opacity: .45; } }
+  .mid { display: flex; align-items: center; gap: 14px; margin: 14px 0 6px; }
+  .ring { position: relative; width: 74px; height: 74px; flex: none; }
+  .ring svg { transform: rotate(-90deg); }
+  .ring .v { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; line-height: 1; }
+  .ring .v b { font-size: 22px; } .ring .v small { font-size: 9px; color: var(--muted); letter-spacing: .08em; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; flex: 1; }
+  .stat b { font-size: 18px; display: block; } .stat small { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  .spark { width: 100%; height: 52px; display: block; margin-top: 4px; }
+  .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-top: 8px; display: flex; justify-content: space-between; }
+  .bars { display: flex; align-items: flex-end; gap: 5px; height: 38px; }
+  .bars i { flex: 1; background: #c9c2ff; border-radius: 3px 3px 0 0; min-height: 2px; }
+  .bars i.today { background: var(--accent); }
+  .badges { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; min-height: 22px; }
+  .badge { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: #fef2f2; color: var(--bad); }
+  .badge.ok { background: #ecfdf3; color: var(--good); }
+  .coach { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: #f6f4ff; font-size: 15px; position: relative; }
+  .coach.fallback { background: #fff7ed; }
+  .coach small { display: block; font-size: 11px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 2px; }
+  .coach.fallback small { color: var(--warn); }
+  .coach.none { color: var(--muted); background: #f3f4f8; }
+  .feed { background: var(--card); border-radius: 16px; box-shadow: var(--shadow); padding: 14px 16px; position: sticky; top: 12px; max-height: calc(100vh - 40px); overflow: auto; }
+  .feed h3 { margin: 0 0 8px; font-size: 14px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+  .ev { display: flex; gap: 9px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .ev:first-of-type { border-top: 0; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; flex: none; background: var(--muted); }
+  .dot.sync { background: #3b82f6; } .dot.processed { background: var(--good); } .dot.rejected, .dot.anomaly { background: var(--bad); }
+  .dot.retry { background: var(--warn); } .dot.coach { background: var(--accent); } .dot.summary { background: #0891b2; }
+  .ev time { color: var(--muted); font-size: 12px; display: block; }
+  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #1c2033; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .25s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } .feed { position: static; max-height: none; } }
+</style>
+</head>
+<body>
+<header>
+  <div><div class="brand">Pulse<span>.</span></div><div class="tag">watch data, orchestrated by Kestra</div></div>
+  <div class="counters">
+    <div class="counter"><b id="c-received">0</b><small>Waiting</small></div>
+    <div class="counter"><b id="c-processed">0</b><small>Processed</small></div>
+    <div class="counter"><b id="c-rejected">0</b><small>Rejected</small></div>
+  </div>
+  <a class="kestra" id="kestra-link" href="http://localhost:8080" target="_blank" rel="noopener">Open Kestra &#8599;</a>
+</header>
+
+<div class="controls">
+  <button class="primary" data-act="sync-random">Finish a run</button>
+  <button class="primary" data-act="sync-all">Sync all 5 watches</button>
+  <span class="sep"></span>
+  <button class="warn" data-act="glitch">Sensor glitch</button>
+  <button class="bad" data-act="corrupt">Send corrupted file</button>
+  <button class="warn" data-act="outage">Take profile service offline (20s)</button>
+  <span class="sep"></span>
+  <button id="ai-btn" data-act="ai">AI coach: ON</button>
+  <button data-act="summary">Run daily summary</button>
+  <button class="ghost" data-act="reset">Reset demo</button>
+</div>
+<div class="banner" id="banner"></div>
+
+<main>
+  <section class="grid" id="grid"></section>
+  <aside class="feed"><h3>Live activity</h3><div id="feed"></div></aside>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const SPORT = { run: "Run", ride: "Ride", hiit: "HIIT", swim: "Swim", walk: "Walk" };
+const sigs = {};
+let busy = false, last = null;
+
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2800); }
+
+async function post(path) {
+  const r = await fetch(path, { method: "POST" });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.detail || r.statusText);
+  return body;
+}
+
+const ACTIONS = {
+  "sync-random": () => post("/api/sim/sync"),
+  "sync-all": () => post("/api/sim/sync?all=true"),
+  "glitch": () => post("/api/sim/sync?mode=glitch"),
+  "corrupt": () => post("/api/sim/sync?mode=corrupt"),
+  "outage": () => post("/api/chaos/outage?seconds=20"),
+  "ai": () => post("/api/toggle/ai"),
+  "summary": () => post("/api/sim/summary"),
+  "reset": () => post("/api/reset"),
+};
+const MESSAGES = { "sync-random": "Watch synced. Kestra is on it", "sync-all": "5 watches synced in parallel", glitch: "Sensor glitch uploaded", corrupt: "Corrupted file uploaded",
+  outage: "Profile service offline for 20s", ai: "AI coach toggled", summary: "Daily summary started", reset: "Demo reset" };
+
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-act], button[data-sync]");
+  if (!b || b.disabled) return;
+  b.disabled = true;
+  try {
+    if (b.dataset.sync) { await post("/api/sim/sync?athlete_id=" + b.dataset.sync); toast("Watch synced. Kestra is on it"); }
+    else { await ACTIONS[b.dataset.act](); toast(MESSAGES[b.dataset.act]); }
+    refresh();
+  } catch (err) { toast("Error: " + err.message); }
+  finally { b.disabled = false; }
+});
+
+function ring(r) {
+  const v = r == null ? null : Math.max(0, Math.min(100, r));
+  const col = v == null ? "#c9ccd8" : v >= 70 ? "var(--good)" : v >= 50 ? "var(--warn)" : "var(--bad)";
+  const C = 2 * Math.PI * 30, off = C * (1 - (v || 0) / 100);
+  return `<div class="ring"><svg width="74" height="74" viewBox="0 0 74 74"><circle cx="37" cy="37" r="30" fill="none" stroke="#eceef5" stroke-width="8"/>
+    <circle cx="37" cy="37" r="30" fill="none" stroke="${col}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${off}"/></svg>
+    <div class="v"><div><b>${v == null ? "&ndash;" : v}</b><br><small>READY</small></div></div></div>`;
+}
+
+function spark(series, hrMax, color) {
+  if (!series || !series.length) return `<svg class="spark" viewBox="0 0 300 52"></svg>`;
+  const lo = 50, hi = hrMax, n = series.length;
+  const pts = series.map((v, i) => `${(i / (n - 1) * 300).toFixed(1)},${(50 - Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * 46).toFixed(1)}`);
+  return `<svg class="spark" viewBox="0 0 300 52" preserveAspectRatio="none"><polyline points="0,52 ${pts.join(" ")} 300,52" fill="${color}22" stroke="none"/>
+    <polyline points="${pts.join(" ")}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/></svg>`;
+}
+
+function weekBars(week) {
+  const byDay = {}; (week || []).forEach(w => byDay[w.day] = Number(w.load));
+  const out = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 864e5).toISOString().slice(0, 10);
+    const v = byDay[d] || 0;
+    out.push(`<i class="${i === 0 ? "today" : ""}" style="height:${Math.max(2, v / 90 * 100)}%" title="${d}: load ${v}"></i>`);
+  }
+  return `<div class="bars">${out.join("")}</div>`;
+}
+
+function card(a) {
+  const w = a.last_workout, d = a.latest_day, c = a.coach;
+  const initials = a.name.split(" ").map(s => s[0]).join("");
+  const status = a.last_sync_status || "idle";
+  const chipTxt = { received: "Waiting for Kestra", processed: "Processed", rejected: "Rejected", idle: "Idle" }[status];
+  const todayWorkout = w && w.started_at && new Date(w.started_at).toDateString() === new Date().toDateString();
+  const badges = [];
+  if (a.anomalies_24h > 0) badges.push(`<span class="badge">${a.anomalies_24h} data-quality flag${a.anomalies_24h > 1 ? "s" : ""}</span>`);
+  if (w && w.quality === "clean" && todayWorkout) badges.push(`<span class="badge ok">clean data</span>`);
+  return `<div class="card" id="a${a.id}">
+    <div class="top"><div class="avatar" style="background:${a.color}">${initials}</div>
+      <div class="who"><b>${a.name}</b><small>${SPORT[a.sport]} &middot; age ${a.age}</small></div>
+      <span class="chip ${status}">${chipTxt}</span></div>
+    <div class="mid">${ring(d && d.readiness)}
+      <div class="stats">
+        <div class="stat"><b>${w ? Math.round(w.duration_min) : "&ndash;"}</b><small>min</small></div>
+        <div class="stat"><b>${w ? Number(w.distance_km).toFixed(1) : "&ndash;"}</b><small>km</small></div>
+        <div class="stat"><b>${w ? w.avg_hr : "&ndash;"}</b><small>avg bpm</small></div>
+        <div class="stat"><b>${w ? Math.round(w.load) : "&ndash;"}</b><small>load</small></div>
+      </div></div>
+    ${spark(w && w.hr_series, a.hr_max, a.color)}
+    <div class="label"><span>Heart rate, last workout</span><span>max ${a.hr_max}</span></div>
+    <div class="label" style="margin-top:6px"><span>Training load, 7 days</span></div>${weekBars(a.week)}
+    <div class="badges">${badges.join("")}</div>
+    ${c ? `<div class="coach ${c.source}"><small>${c.source === "ai" ? "AI coach &middot; " + c.model : "Rule-based coach (fallback)"}</small>${c.note}</div>`
+        : `<div class="coach none">No coaching note yet</div>`}
+    <div style="margin-top:10px"><button data-sync="${a.id}">Sync ${a.name.split(" ")[0]}'s watch</button></div>
+  </div>`;
+}
+
+function render(s) {
+  last = s;
+  const sig = (a) => JSON.stringify([a.last_workout && a.last_workout.id, a.latest_day, a.coach && a.coach.created_at, a.last_sync_status, a.anomalies_24h]);
+  const grid = $("#grid");
+  if (!grid.children.length) grid.innerHTML = s.athletes.map(card).join("");
+  s.athletes.forEach(a => {
+    const nsig = sig(a);
+    if (sigs[a.id] !== nsig) {
+      const had = sigs[a.id] !== undefined;
+      const el = $("#a" + a.id);
+      el.outerHTML = card(a);
+      if (had) { const n = $("#a" + a.id); n.classList.add("flash"); setTimeout(() => n.classList.remove("flash"), 1700); }
+      sigs[a.id] = nsig;
+    }
+  });
+  $("#c-received").textContent = s.counts.received || 0;
+  $("#c-processed").textContent = s.counts.processed || 0;
+  $("#c-rejected").textContent = s.counts.rejected || 0;
+  const ai = $("#ai-btn"); ai.textContent = "AI coach: " + (s.ai_on ? "ON" : "OFF"); ai.className = s.ai_on ? "on" : "off";
+  const bn = $("#banner");
+  if (s.outage > 0) { bn.style.display = "block"; bn.textContent = `Profile service offline for ${s.outage}s: Kestra will retry with exponential backoff`; } else bn.style.display = "none";
+  $("#feed").innerHTML = s.events.map(e =>
+    `<div class="ev"><span class="dot ${e.kind}"></span><div>${e.message}<time>${new Date(e.ts).toLocaleTimeString()}</time></div></div>`).join("") || `<div class="tag">Nothing yet. Click "Finish a run".</div>`;
+}
+
+async function refresh() { try { render(await (await fetch("/api/state")).json()); } catch (e) {} }
+refresh(); setInterval(refresh, 1500);
+</script>
+</body>
+</html>

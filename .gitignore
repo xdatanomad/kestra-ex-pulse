@@ -5,3 +5,4 @@ kestra/kestra-wd/
 __pycache__/
 *.pyc
 .DS_Store
+mcp/claude_desktop_config.json
