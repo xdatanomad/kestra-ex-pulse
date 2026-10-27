@@ -21,3 +21,8 @@ Run `pulse/infra_check` once. Have Claude open with the MCP tool connected.
 - AI notes all show "Rule-based": Gemini unreachable (conference Wi-Fi). Carry on: that is the fallback demo. Say so.
 - Claude cannot see the tool: re-check `mcp/claude_desktop_config.json`, restart Claude; as a backup run `claude -p` with the Claude Code command.
 - Worst case: show the recorded clip of the MCP segment (record one during rehearsal).
+
+---
+
+For the click-by-click walkthrough (what to show and what to click at each step), see
+[Run the demo, step by step](../README.md#run-the-demo-step-by-step) in the README.
