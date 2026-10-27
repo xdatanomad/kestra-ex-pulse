@@ -15,6 +15,8 @@ Run `pulse/infra_check` once. Have Claude open with the MCP tool connected.
 
 ## If something goes wrong
 
+- Don't sync the *same* athlete twice within a second or two (for example **Sync all 5** immediately followed by one athlete's own button): two runs race and the coach note can quote a slightly stale readiness. Stats stay correct. Wait for the first run to finish.
+
 - Dashboard stuck on "Waiting for Kestra": Kestra is slow or down; check `make status`, then `make reset`.
 - AI notes all show "Rule-based": Gemini unreachable (conference Wi-Fi). Carry on: that is the fallback demo. Say so.
 - Claude cannot see the tool: re-check `mcp/claude_desktop_config.json`, restart Claude; as a backup run `claude -p` with the Claude Code command.
