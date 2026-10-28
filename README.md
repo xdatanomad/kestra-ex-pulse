@@ -11,6 +11,62 @@ dashboard shows the result, and at the end Claude queries the same data through 
 
 > You wear a watch. When you finish a run, what happens to the data?
 
+### The pieces
+
+Four moving parts. Kestra sits in the middle of everything.
+
+```mermaid
+flowchart LR
+    W["Pulse app<br/>fake watches + live dashboard"]
+    K["Kestra 2.0<br/>the orchestrator"]
+    D[("Postgres<br/>the data, read by the dashboard")]
+    G(["Gemini<br/>writes coach notes"])
+    C(["Claude<br/>asks questions"])
+
+    W -->|"workout uploads"| K
+    K -->|"clean data, stats, notes"| D
+    K -->|"prompt"| G
+    C -->|"calls an MCP tool"| K
+```
+
+### What happens to one workout
+
+From the watch to the dashboard, including what happens when the data is bad.
+
+```mermaid
+flowchart TB
+    U["Watch upload lands in Postgres (raw_syncs)<br/>and a webhook starts ingest_sync"]
+    P["Loop: one process_workout run<br/>per upload, up to 5 in parallel"]
+    E["Enrich from the profile service<br/>retries if it is down"]
+    S["Validate, repair, score<br/>Python in Docker"]
+    V{"Valid upload?"}
+    ST["Store workout, stats<br/>and readiness"]
+    C["AI coach note<br/>(rule-based fallback)"]
+    X["Reject and quarantine<br/>errors: handler records why"]
+    D["Dashboard updates"]
+
+    U --> P --> E --> S --> V
+    V -->|yes| ST --> C --> D
+    V -->|no| X --> D
+```
+
+### What you will see in the demo
+
+Six acts, about 22 minutes. Each one adds a Kestra capability to the same pipeline.
+
+```mermaid
+flowchart LR
+    A1["Act 1<br/>One workout<br/>watch to dashboard"] --> A2["Act 2<br/>Fan out<br/>5 uploads in parallel"]
+    A2 --> A3["Act 3<br/>Bad data<br/>flag, repair, reject"]
+    A3 --> A4["Act 4<br/>Dependency down<br/>retry and recover"]
+    A4 --> A5["Act 5<br/>AI is optional<br/>fallback note"]
+    A5 --> A6["Act 6<br/>Claude calls<br/>a Kestra flow"]
+```
+
+### Detailed architecture (reference)
+
+The full picture, for questions and the deep dive.
+
 ```mermaid
 flowchart TB
     CL(["Claude"])
