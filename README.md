@@ -4,8 +4,8 @@ A fictional fitness-watch platform. Watches upload workouts, Kestra turns raw da
 dashboard shows the result, and at the end Claude queries the same data through a Kestra-published MCP tool.
 
 **Audience:** developers and data engineers, mixed Kestra experience. **Length:** 20-25 min, presenter-driven.
-**Needs:** Docker, Python 3, a Kestra 2.0 EE license, a Gemini API key (the AI coach falls back to rules without it).
-**Version:** Kestra EE `v2.0-latest` (pinned in `kestra/.env`).
+**Needs:** Docker, Python 3, a Kestra 2.0 EE license, an Anthropic API key (the AI coach falls back to rules without it).
+**Version:** Kestra EE `v2.0.15` (pinned in `kestra/.env`).
 
 ## The story
 
@@ -20,7 +20,7 @@ flowchart LR
     W["Pulse app<br/>fake watches + live dashboard"]
     K["Kestra 2.0<br/>the orchestrator"]
     D[("Postgres<br/>the data, read by the dashboard")]
-    G(["Gemini<br/>writes coach notes"])
+    G(["Claude API<br/>writes coach notes"])
     C(["Claude<br/>asks questions"])
 
     W -->|"workout uploads"| K
@@ -86,7 +86,7 @@ flowchart TB
         MCP["athlete_report<br/>McpToolTrigger = MCP tool"]
     end
 
-    GEM(["Gemini"])
+    GEM(["Claude API"])
 
     subgraph PG["Demo Postgres (:5433)"]
         RAW[("raw_syncs<br/>landing zone")]
@@ -113,7 +113,7 @@ flowchart TB
 ## Run it
 
 ```bash
-cp kestra/.env.example kestra/.env   # fill in license, passwords, Gemini key (never committed)
+cp kestra/.env.example kestra/.env   # fill in license, passwords, Anthropic key (never committed)
 make up                              # Kestra 2.0 + Postgres + demo services, deploys flows, loads history
 make check                           # preflight (also: flow pulse/infra_check in the Kestra UI)
 ```
@@ -132,7 +132,7 @@ Day of the demo: `make reset` returns everything to the starting state in 2 seco
 |---|---|
 | `ingest_sync` | **Webhook trigger**, **`Loop`** (2.0's replacement for `ForEach`) with `concurrencyLimit`, **Subflow** |
 | `process_workout` | JDBC queries, HTTP with **exponential retry**, **Python in a Docker task runner**, `If`, `errors:` handler, `Fail` |
-| `coach_note` | **AI `ChatCompletion` (Gemini)** with `AllowFailure` and a rule-based fallback, **secrets** |
+| `coach_note` | **AI `ChatCompletion` (Claude)** with `AllowFailure` and a rule-based fallback, **secrets** |
 | `daily_summary` | **Schedule trigger** + on-demand webhook |
 | `athlete_report` | **`McpToolTrigger`**: published as an MCP tool on the default MCP server |
 | `infra_check` | Preflight: DB, app, Docker runner |

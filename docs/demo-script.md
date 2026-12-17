@@ -75,7 +75,7 @@ Tie it together: event trigger, parallel fan-out, retries, error handling, optio
 ### If something goes wrong
 
 - Dashboard stuck on *Waiting for Kestra*: check `make status`, then `make reset`.
-- Notes all show *Rule-based*: the Gemini call is failing (venue Wi-Fi). Continue and present it as the fallback demo.
+- Notes all show *Rule-based*: the Claude API call is failing (venue Wi-Fi). Continue and present it as the fallback demo.
 - Claude cannot see the tool: restart Claude, re-run `make mcp-config`, or use the Claude Code command from *Claude and MCP*.
 - Do not click the same athlete's sync twice within a couple of seconds, or the coach note can quote stale readiness.
 
@@ -86,7 +86,7 @@ Tie it together: event trigger, parallel fan-out, retries, error handling, optio
 - Don't sync the *same* athlete twice within a second or two (for example **Sync all 5** immediately followed by one athlete's own button): two runs race and the coach note can quote a slightly stale readiness. Stats stay correct. Wait for the first run to finish.
 
 - Dashboard stuck on "Waiting for Kestra": Kestra is slow or down; check `make status`, then `make reset`.
-- AI notes all show "Rule-based": Gemini unreachable (conference Wi-Fi). Carry on: that is the fallback demo. Say so.
+- AI notes all show "Rule-based": Claude API unreachable (conference Wi-Fi). Carry on: that is the fallback demo. Say so.
 - Claude cannot see the tool: re-check `mcp/claude_desktop_config.json`, restart Claude; as a backup run `claude -p` with the Claude Code command.
 - Worst case: show the recorded clip of the MCP segment (record one during rehearsal).
 

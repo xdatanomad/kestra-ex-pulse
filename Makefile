@@ -5,7 +5,7 @@ DEMO   = docker compose -p pulse
 .PHONY: help net up kestra demo bootstrap down reset check mcp-config status logs clean
 
 help:
-	@echo "make up         start Kestra 2.0 + demo services, deploy flows (first run takes a few minutes)"
+	@echo "make up         start Kestra 2.0 + demo services, deploy flows and namespace files (first run takes a few minutes)"
 	@echo "make reset      restore the demo to its starting state (10 days of history, AI on)"
 	@echo "make check      run the preflight flow (DB, app, Docker runner)"
 	@echo "make mcp-config write the Claude Desktop / Claude Code MCP config (gitignored)"
