@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Waits for Kestra, then deploys the Pulse flows and the Gemini secret. Safe to re-run.
+# Waits for Kestra, then deploys the Pulse flows and the AI secret. Safe to re-run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -12,7 +12,7 @@ sys.exit(0 if kapi.call('GET','/api/v1/configs')[0]==200 else 1)" 2>/dev/null; t
 done
 
 docker pull -q python:3.12-slim >/dev/null
-python3 scripts/kapi.py secret pulse GEMINI_API_KEY KESTRA_GEMINI_API_KEY
+python3 scripts/kapi.py secret pulse ANTHROPIC_API_KEY KESTRA_ANTHROPIC_API_KEY
 python3 scripts/kapi.py deploy
 curl -fsS -X POST localhost:8000/api/reset >/dev/null
 python3 scripts/kapi.py run pulse infra_check

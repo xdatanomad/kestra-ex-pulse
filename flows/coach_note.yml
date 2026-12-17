@@ -2,7 +2,7 @@ id: coach_note
 namespace: pulse
 
 description: |
-  Writes a short coaching note for one athlete. Uses Gemini when use_ai is on;
+  Writes a short coaching note for one athlete. Uses Claude when use_ai is on;
   if the model is switched off or fails, a rule-based note is stored instead,
   so the pipeline never blocks on the AI.
 
@@ -17,7 +17,7 @@ variables:
   db_url: jdbc:postgresql://pulse-db:5432/pulse
   db_user: pulse
   db_password: pulse
-  model: gemini-3.5-flash-lite
+  model: claude-opus-5-5
 
 tasks:
   - id: context
@@ -46,8 +46,8 @@ tasks:
         runIf: "{{ inputs.use_ai == true }}"
         timeout: PT25S
         provider:
-          type: io.kestra.plugin.ai.provider.GoogleGemini
-          apiKey: "{{ secret('GEMINI_API_KEY') }}"
+          type: io.kestra.plugin.ai.provider.Anthropic
+          apiKey: "{{ secret('ANTHROPIC_API_KEY') }}"
           modelName: "{{ vars.model }}"
         messages:
           - type: SYSTEM
@@ -91,5 +91,5 @@ tasks:
       INSERT INTO events (athlete_id, kind, message, execution_id)
       SELECT n.athlete_id, 'coach',
              (SELECT name FROM athletes WHERE id = n.athlete_id) || ': ' ||
-             CASE WHEN n.source = 'ai' THEN 'AI coach note written (Gemini)' ELSE 'rule-based coach note (AI off or unavailable)' END,
+             CASE WHEN n.source = 'ai' THEN 'AI coach note written (Claude)' ELSE 'rule-based coach note (AI off or unavailable)' END,
              '{{ execution.id }}' FROM n

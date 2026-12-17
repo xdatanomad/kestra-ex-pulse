@@ -102,11 +102,18 @@ services:
               path: /tmp/kestra-wd/tmp
 
           # AI Copilot (flow generation/editing assistance in the UI).
+          # Claude through Anthropic's OpenAI-compatible endpoint: the native "anthropic"
+          # provider in v2.0.15 never passes the API key ("apiKey cannot be null or blank").
           ai:
-            type: "gemini"
-            gemini:
-              api-key: "${KESTRA_GEMINI_API_KEY}"
-              model-name: gemini-3.5-flash
+            providers:
+              - id: anthropic
+                display-name: Anthropic
+                type: openai
+                isDefault: true
+                configuration:
+                  apiKey: "${KESTRA_ANTHROPIC_API_KEY}"
+                  baseUrl: https://api.anthropic.com/v1
+                  modelName: claude-opus-5-5
 
           anonymousUsageReport:
             enabled: false
